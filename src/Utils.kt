@@ -175,7 +175,7 @@ fun Direction.clockwise(): Direction = when (this) {
     Direction.RIGHT -> Direction.DOWN
     Direction.DOWN -> Direction.LEFT
     Direction.LEFT -> Direction.UP
-    else -> error("Unsupported direction to rotate clockwise: $this")
+    else -> Direction(x = -y, y = x)
 }
 
 fun Direction.counterclockwise(): Direction = when (this) {
@@ -183,12 +183,12 @@ fun Direction.counterclockwise(): Direction = when (this) {
     Direction.LEFT -> Direction.DOWN
     Direction.DOWN -> Direction.RIGHT
     Direction.RIGHT -> Direction.UP
-    else -> error("Unsupported direction to rotate counterclockwise: $this")
+    else -> Direction(x = y, y = -x)
 }
 
 typealias PointMap<T> = Map<Position, T>
 
-fun List<String>.toPointMap(): PointMap<Char> = flatMapIndexed { y, row ->
+fun Iterable<String>.toPointMap(): PointMap<Char> = flatMapIndexed { y, row ->
     row.mapIndexed { x, c ->
         Position(x, y) to c
     }
