@@ -106,8 +106,16 @@ fun List<String>.get2D(x: Int, y: Int): Char? {
     return null
 }
 
-data class Position(val x: Int, val y: Int) {
+data class Position(val x: Int, val y: Int) : Comparable<Position> {
     override fun toString(): String = "($x, $y)"
+    override fun compareTo(other: Position): Int {
+        return COMPARATOR.compare(this, other)
+    }
+    companion object {
+        private val COMPARATOR =
+            Comparator.comparingInt<Position> { it.x }
+                .thenComparingInt { it.y }
+    }
 }
 
 data class Position3d(val x: Int, val y: Int, val z: Int) : Comparable<Position3d> {
@@ -124,10 +132,12 @@ data class Position3d(val x: Int, val y: Int, val z: Int) : Comparable<Position3
 }
 
 fun Position.manhattanDistanceTo(other: Position): Int = abs(x - other.x) + abs(y - other.y)
-fun Position3d.euclideanDistanceTo(other: Position3d): Double = sqrt(((x - other.x).toDouble().pow(2) + (y - other.y).toDouble().pow(2) + (z - other.z).toDouble().pow(2)).toDouble())
+fun Position3d.euclideanDistanceTo(other: Position3d): Double = sqrt(((x - other.x).toDouble().pow(2) + (y - other.y).toDouble().pow(2) + (z - other.z).toDouble().pow(2)))
 
-fun String.toPosition(delimiter: String = ","): Position = split(delimiter).let { (x, y) -> Position(x.toInt(), y.toInt()) }
-fun String.toPosition3d(delimiter: String = ","): Position3d = split(delimiter).let { (x, y, z) -> Position3d(x.toInt(), y.toInt(), z.toInt()) }
+fun String.toPosition(delimiter: String = ","): Position = split(delimiter).let { [x, y] -> Position(x.toInt(), y.toInt()) }
+fun String.toPosition3d(delimiter: String = ","): Position3d = split(delimiter).let { [x, y, z] -> Position3d(x.toInt(), y.toInt(), z.toInt()) }
+
+operator fun Position.minus(other: Position): Direction = Direction(x - other.x, y - other.y)
 
 data class Direction(val x: Int, val y: Int) {
 
@@ -202,7 +212,7 @@ fun PointMap<Any>.maxX() = maxOf { it.key.x }
 fun PointMap<Any>.printMap() {
     for (y in minY()..maxY()) {
         for (x in minX()..maxX()) {
-            print(get(Position(x, y)))
+            print(get(Position(x, y)) ?: " ")
         }
         kotlin.io.println()
     }
@@ -223,6 +233,9 @@ value class Weight(val value: Int)
 operator fun Weight.plus(other: Weight) = Weight(value + other.value)
 operator fun Weight.compareTo(other: Weight) = value.compareTo(other.value)
 
+/**
+ * Maps target to weight
+ */
 inline fun <T> dijkstraWeights(start: T, getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>): Map<T, Weight> {
     val distances = mutableMapOf<T, Weight>().withDefault { Weight(Int.MAX_VALUE) }
     val priorityQueue = PriorityQueue<Pair<T, Weight>>(compareBy { it.second.value })
@@ -246,7 +259,39 @@ inline fun <T> dijkstraWeights(start: T, getVisitablePositions: (key: T) -> Sequ
     return distances
 }
 
+/**
+ * First map is weights, second map contains path taken to target. First path taken wins, path includes start and end
+ */
 inline fun <T> dijkstraPaths(start: T, getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>): Pair<Map<T, Weight>, Map<T, List<T>>> {
+    val distances = mutableMapOf<T, Weight>().withDefault { Weight(Int.MAX_VALUE) }
+    val paths = mutableMapOf<T, List<T>>().withDefault { emptyList() }
+    val priorityQueue = PriorityQueue<Pair<T, Weight>>(compareBy { it.second.value })
+    val visited = mutableSetOf<Pair<T, Weight>>()
+
+    priorityQueue.offer(start to Weight(0))
+    paths[start] = listOf(start)
+    distances[start] = Weight(0)
+
+    while (!priorityQueue.isEmpty()) {
+        val [node, currentDist] = priorityQueue.poll()
+        if (visited.add(node to currentDist)) {
+            getVisitablePositions(node).forEach { [adjacent, weight] ->
+                val totalDist = currentDist + weight
+                if (totalDist < distances.getValue(adjacent)) {
+                    distances[adjacent] = totalDist
+                    paths[adjacent] = paths.getValue(node) + adjacent
+                    priorityQueue.offer(adjacent to totalDist)
+                }
+            }
+        }
+    }
+    return distances to paths
+}
+
+/**
+ * First map is weights, second map is how many ways exists to reach the target with the same cost
+ */
+inline fun <T> dijkstraPossiblePaths(start: T, getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>): Pair<Map<T, Weight>, Map<T, List<T>>> {
     val distances = mutableMapOf<T, Weight>().withDefault { Weight(Int.MAX_VALUE) }
     val prevs = mutableMapOf<T, List<T>>().withDefault { emptyList() }
     val priorityQueue = PriorityQueue<Pair<T, Weight>>(compareBy { it.second.value })
@@ -254,12 +299,11 @@ inline fun <T> dijkstraPaths(start: T, getVisitablePositions: (key: T) -> Sequen
 
     priorityQueue.offer(start to Weight(0))
     distances[start] = Weight(0)
-    prevs[start] = emptyList()
 
     while (!priorityQueue.isEmpty()) {
         val [node, currentDist] = priorityQueue.poll()
         if (visited.add(node to currentDist)) {
-            getVisitablePositions(node).forEach { (adjacent, weight) ->
+            getVisitablePositions(node).forEach { [adjacent, weight] ->
                 val totalDist = currentDist + weight
                 val adjacentDist = distances.getValue(adjacent)
                 if (totalDist < adjacentDist) {
