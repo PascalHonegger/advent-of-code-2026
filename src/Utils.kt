@@ -73,6 +73,21 @@ fun findLCM(a: Long, b: Long): Long {
 }
 
 /**
+ * Taken from https://www.baeldung.com/kotlin/gcd
+ */
+fun calculateGCD(a: Int, b: Int): Int {
+    var num1 = a
+    var num2 = b
+    while (num2 != 0) {
+        val temp = num2
+        num2 = num1 % num2
+        num1 = temp
+    }
+    return num1
+}
+
+
+/**
  * Safe transpose a list of unequal-length lists.
  *
  * Example:
@@ -111,6 +126,7 @@ data class Position(val x: Int, val y: Int) : Comparable<Position> {
     override fun compareTo(other: Position): Int {
         return COMPARATOR.compare(this, other)
     }
+
     companion object {
         private val COMPARATOR =
             Comparator.comparingInt<Position> { it.x }
@@ -123,6 +139,7 @@ data class Position3d(val x: Int, val y: Int, val z: Int) : Comparable<Position3
     override fun compareTo(other: Position3d): Int {
         return COMPARATOR.compare(this, other)
     }
+
     companion object {
         private val COMPARATOR =
             Comparator.comparingInt<Position3d> { it.x }
@@ -132,10 +149,14 @@ data class Position3d(val x: Int, val y: Int, val z: Int) : Comparable<Position3
 }
 
 fun Position.manhattanDistanceTo(other: Position): Int = abs(x - other.x) + abs(y - other.y)
-fun Position3d.euclideanDistanceTo(other: Position3d): Double = sqrt(((x - other.x).toDouble().pow(2) + (y - other.y).toDouble().pow(2) + (z - other.z).toDouble().pow(2)))
+fun Position3d.euclideanDistanceTo(other: Position3d): Double =
+    sqrt(((x - other.x).toDouble().pow(2) + (y - other.y).toDouble().pow(2) + (z - other.z).toDouble().pow(2)))
 
-fun String.toPosition(delimiter: String = ","): Position = split(delimiter).let { [x, y] -> Position(x.toInt(), y.toInt()) }
-fun String.toPosition3d(delimiter: String = ","): Position3d = split(delimiter).let { [x, y, z] -> Position3d(x.toInt(), y.toInt(), z.toInt()) }
+fun String.toPosition(delimiter: String = ","): Position =
+    split(delimiter).let { [x, y] -> Position(x.toInt(), y.toInt()) }
+
+fun String.toPosition3d(delimiter: String = ","): Position3d =
+    split(delimiter).let { [x, y, z] -> Position3d(x.toInt(), y.toInt(), z.toInt()) }
 
 operator fun Position.minus(other: Position): Direction = Direction(x - other.x, y - other.y)
 
@@ -209,12 +230,24 @@ fun PointMap<Any>.maxY() = maxOf { it.key.y }
 fun PointMap<Any>.minX() = minOf { it.key.x }
 fun PointMap<Any>.maxX() = maxOf { it.key.x }
 
+private const val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+fun Int.toPrintableCharacter(): String = chars[this % chars.length].toString()
+
 fun PointMap<Any>.printMap() {
     for (y in minY()..maxY()) {
         for (x in minX()..maxX()) {
             print(get(Position(x, y)) ?: " ")
         }
         kotlin.io.println()
+    }
+}
+
+fun PointMap<Any>.printMapToString(): String = buildString {
+    for (y in minY()..maxY()) {
+        for (x in minX()..maxX()) {
+            append(get(Position(x, y)) ?: " ")
+        }
+        appendLine()
     }
 }
 
@@ -262,7 +295,10 @@ inline fun <T> dijkstraWeights(start: T, getVisitablePositions: (key: T) -> Sequ
 /**
  * First map is weights, second map contains path taken to target. First path taken wins, path includes start and end
  */
-inline fun <T> dijkstraPaths(start: T, getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>): Pair<Map<T, Weight>, Map<T, List<T>>> {
+inline fun <T> dijkstraPaths(
+    start: T,
+    getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>
+): Pair<Map<T, Weight>, Map<T, List<T>>> {
     val distances = mutableMapOf<T, Weight>().withDefault { Weight(Int.MAX_VALUE) }
     val paths = mutableMapOf<T, List<T>>().withDefault { emptyList() }
     val priorityQueue = PriorityQueue<Pair<T, Weight>>(compareBy { it.second.value })
@@ -291,7 +327,10 @@ inline fun <T> dijkstraPaths(start: T, getVisitablePositions: (key: T) -> Sequen
 /**
  * First map is weights, second map is how many ways exists to reach the target with the same cost
  */
-inline fun <T> dijkstraPossiblePaths(start: T, getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>): Pair<Map<T, Weight>, Map<T, List<T>>> {
+inline fun <T> dijkstraPossiblePaths(
+    start: T,
+    getVisitablePositions: (key: T) -> Sequence<Pair<T, Weight>>
+): Pair<Map<T, Weight>, Map<T, List<T>>> {
     val distances = mutableMapOf<T, Weight>().withDefault { Weight(Int.MAX_VALUE) }
     val prevs = mutableMapOf<T, List<T>>().withDefault { emptyList() }
     val priorityQueue = PriorityQueue<Pair<T, Weight>>(compareBy { it.second.value })
