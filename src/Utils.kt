@@ -180,11 +180,14 @@ data class Direction(val x: Int, val y: Int) {
         val DOWN_LEFT = Direction(-1, 1)
         val DOWN_RIGHT = Direction(1, 1)
 
-        val EIGHT_SURROUNDING_BLOCKS = listOf(
+        val FOUR_SURROUNDING_BLOCKS = listOf(
             UP,
             DOWN,
             LEFT,
             RIGHT,
+        )
+
+        val EIGHT_SURROUNDING_BLOCKS = FOUR_SURROUNDING_BLOCKS + listOf(
             UP_LEFT,
             UP_RIGHT,
             DOWN_LEFT,
