@@ -368,6 +368,7 @@ operator fun Position.plus(direction: Direction): Position =
     Position(x = x + direction.x, y = y + direction.y)
 
 val IntRange.simpleSize: Int get() = last - first + 1
+val LongRange.simpleSize: Long get() = last - first + 1L
 infix fun LongRange.isIncludedIn(other: LongRange): Boolean = first >= other.first && last <= other.last
 
 /**
