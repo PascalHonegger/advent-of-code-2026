@@ -1,89 +1,56 @@
-import kotlin.io.path.absolutePathString
-import kotlin.io.path.createTempFile
-import kotlin.io.path.writeText
-import kotlin.math.absoluteValue
+import io.ksmt.KContext
+import io.ksmt.expr.KExpr
+import io.ksmt.expr.KRealNumExpr
+import io.ksmt.sort.KRealSort
+import io.ksmt.solver.KSolverStatus
+import io.ksmt.solver.z3.KZ3Solver
+import io.ksmt.utils.mkConst
+
+data class PointExpr(val x: KExpr<KRealSort>, val y: KExpr<KRealSort>)
 
 sealed class LocationInstruction(val id: String) {
-    var location: Position? = null
+    context(ctx: KContext)
+    abstract fun addConstraints(
+        solver: KZ3Solver,
+        coordinates: Map<String, PointExpr>
+    )
 
-    context(locations: Map<String, LocationInstruction>)
-    abstract fun containsInvalidReference(): Boolean
-
-    context(locations: Map<String, LocationInstruction>)
-    abstract fun tryLocate(): Unit
-
-    context(locations: Map<String, LocationInstruction>)
-    abstract fun getPossibleValueRange(): Pair<IntRange, IntRange>?
-
-    class Exact(id: String, location: Position) : LocationInstruction(id) {
-        init {
-            this.location = location
-        }
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun containsInvalidReference() = false
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun tryLocate() {
-            error("Not supported")
-        }
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun getPossibleValueRange(): Pair<IntRange, IntRange> {
-            return location!!.x..location!!.x to location!!.y..location!!.y
+    class Exact(id: String, val position: Position) : LocationInstruction(id) {
+        context(ctx: KContext)
+        override fun addConstraints(
+            solver: KZ3Solver,
+            coordinates: Map<String, PointExpr>
+        ) = with(ctx) {
+            (val x, val y) = coordinates.getValue(id)
+            solver.assert(x eq mkRealNum(position.x))
+            solver.assert(y eq mkRealNum(position.y))
         }
     }
 
     class Relative(id: String, val offset: Direction, val relativeTo: String) : LocationInstruction(id) {
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun containsInvalidReference() = relativeTo !in locations
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun tryLocate() {
-            val anchor = locations[relativeTo]?.location ?: return
-            location = anchor + offset
-        }
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun getPossibleValueRange(): Pair<IntRange, IntRange>? {
-            val (first, second) = locations[relativeTo]?.getPossibleValueRange() ?: return null
-            return (first.first + offset.x)..(first.last + offset.x) to (second.first + offset.y)..(second.last + offset.y)
+        context(ctx: KContext)
+        override fun addConstraints(
+            solver: KZ3Solver,
+            coordinates: Map<String, PointExpr>
+        ) = with(ctx) {
+            (val x, val y) = coordinates.getValue(id)
+            (val xrel = x, val yrel = y) = coordinates.getValue(relativeTo)
+            solver.assert(x eq (xrel + mkRealNum(offset.x)))
+            solver.assert(y eq (yrel + mkRealNum(offset.y)))
         }
     }
 
     class Between(id: String, val a: String, val b: String) : LocationInstruction(id) {
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun containsInvalidReference() = a !in locations || b !in locations
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun tryLocate() {
-            (val ax = x, val ay = y) = locations[a]?.location ?: return
-            (val bx = x, val by = y) = locations[b]?.location ?: return
-            location = Position((ax + bx) / 2, (ay + by) / 2)
-        }
-
-        context(locations: Map<String, LocationInstruction>)
-        override fun getPossibleValueRange(): Pair<IntRange, IntRange>? {
-            val aLocation = locations[a]?.getPossibleValueRange()
-            val bLocation = locations[b]?.getPossibleValueRange()
-            return when {
-                aLocation != null && bLocation != null -> {
-                    (val aXRange = first, val aYRange = second) = aLocation
-                    (val bXRange = first, val bYRange = second) = bLocation
-                    val minX = minOf(aXRange.first, bXRange.first)
-                    val maxX = maxOf(aXRange.last, bXRange.last)
-                    val minY = minOf(aYRange.first, bYRange.first)
-                    val maxY = maxOf(aYRange.last, bYRange.last)
-                    minX..maxX to minY..maxY
-                }
-                // aLocation != null -> aLocation
-                // bLocation != null -> bLocation
-                else -> {
-                    null
-                }
-            }
+        context(ctx: KContext)
+        override fun addConstraints(
+            solver: KZ3Solver,
+            coordinates: Map<String, PointExpr>
+        ) = with(ctx) {
+            (val x, val y) = coordinates.getValue(id)
+            (val xa = x, val ya = y) = coordinates.getValue(a)
+            (val xb = x, val yb = y) = coordinates.getValue(b)
+            solver.assert((x + x) eq (xa + xb))
+            solver.assert((y + y) eq (ya + yb))
         }
     }
 
@@ -107,67 +74,80 @@ sealed class LocationInstruction(val id: String) {
                     Relative(id, Direction(dx, dy), relativeTo)
                 }
 
-                else -> {
-                    error("Unkown instruction $instruction")
-                }
+                else -> error("Unknown instruction $instruction")
             }
         }
     }
 }
 
 fun main() {
-    context(locations: Map<String, LocationInstruction>)
-    fun tryLocate() {
-        var located = false
-        do {
-            located = false
-            for (i in locations.values) {
-                if (i.location == null) {
-                    i.tryLocate()
-                    located = located || i.location != null
-                }
+    fun solve(input: List<String>, forWhat: String): String {
+        val locations = input.map(LocationInstruction::parse)
+        val ids = locations.flatMap { instruction ->
+            when (instruction) {
+                is LocationInstruction.Exact -> listOf(instruction.id)
+                is LocationInstruction.Relative -> listOf(instruction.id, instruction.relativeTo)
+                is LocationInstruction.Between -> listOf(instruction.id, instruction.a, instruction.b)
             }
-        } while (located)
-    }
+        }.toSet()
+        require(forWhat in ids) { "No location named $forWhat" }
 
-    context(locations: Map<String, LocationInstruction>)
-    fun getSHOVEL() = locations.getValue("SHOVEL")
+        val connectedIds = mutableSetOf(forWhat)
+        var previousSize: Int
+        do {
+            previousSize = connectedIds.size
+            for (instruction in locations) {
+                val relatedIds = when (instruction) {
+                    is LocationInstruction.Exact -> listOf(instruction.id)
+                    is LocationInstruction.Relative -> listOf(instruction.id, instruction.relativeTo)
+                    is LocationInstruction.Between -> listOf(instruction.id, instruction.a, instruction.b)
+                }
+                if (relatedIds.any { it in connectedIds }) connectedIds.addAll(relatedIds)
+            }
+        } while (connectedIds.size != previousSize)
 
-    context(locations: Map<String, LocationInstruction>)
-    fun getX() = locations.getValue("X")
+        KContext().use { ctx ->
+            KZ3Solver(ctx).use { solver ->
+                val coordinates = with(ctx) {
+                    connectedIds.associateWith { id ->
+                        PointExpr(realSort.mkConst("${id}x"), realSort.mkConst("${id}y"))
+                    }
+                }
+                for (instruction in locations) {
+                    if (instruction.id !in connectedIds) continue
+                    context(ctx) {
+                        instruction.addConstraints(solver, coordinates)
+                    }
+                }
 
-    fun part1(input: List<String>): String {
-        val locations = input.map { LocationInstruction.parse(it) }.associateBy { it.id }.toMutableMap()
+                val status = solver.check()
+                check(status == KSolverStatus.SAT) {
+                    "Solver returned $status for $forWhat" +
+                        if (status == KSolverStatus.UNKNOWN) ": ${solver.reasonOfUnknown()}" else ""
+                }
+                val model = solver.model()
+                val [targetX, targetY] = coordinates.getValue(forWhat)
+                fun formatCoordinate(value: KRealNumExpr): String {
+                    val numerator = value.numerator.toString()
+                    val denominator = value.denominator.toString()
+                    return if (denominator == "1") numerator else "$numerator/$denominator"
+                }
 
-        context(locations) {
-            tryLocate()
-            return getSHOVEL().location!!.let { (val x, val y) -> "$x,$y" }
+                val x = formatCoordinate(model.eval(targetX) as KRealNumExpr)
+                val y = formatCoordinate(model.eval(targetY) as KRealNumExpr)
+                println("$forWhat = $x,$y")
+                return "$x,$y"
+            }
         }
     }
 
-    fun part2(input: List<String>): String {
-        val locations = input.map { LocationInstruction.parse(it) }.associateBy { it.id }.toMutableMap()
-
-        context(locations) {
-            tryLocate()
-
-            print(getX().getPossibleValueRange())
-            // val map =
-            //     locations.values.associate { it.location!! to it.id.hashCode().absoluteValue.toPrintableCharacter() }
-            //         .printMapToString()
-            // val f = createTempFile()
-            // println(f.absolutePathString())
-            // f.writeText(map.replace("[ ]+".toRegex(), " ").lines().filter { it.isNotBlank() }.joinToString("\n"))
-            // val foo = locations.values.first { it.location == null }.getPossibleValueRange()
-            // print(foo)
-            return getX().location!!.let { (val x, val y) -> "$x,$y" }
-        }
-    }
+    fun part1(input: List<String>): String = solve(input, "SHOVEL")
+    fun part2(input: List<String>): String = solve(input, "X")
 
     val testInput = readInput("Day07_test")
     check(part1(testInput) == "10185,13797")
 
     val input = readInput("Day07")
-    part1(input).println()
-    part2(input).println()
+    part1(input)
+    part2(input)
 }

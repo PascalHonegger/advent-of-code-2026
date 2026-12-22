@@ -1,9 +1,11 @@
 plugins {
     kotlin("jvm") version "2.5.0"
+    application
 }
 
 dependencies {
-    implementation("org.choco-solver:choco-solver:6.0.2")
+    implementation("io.ksmt:ksmt-core:0.6.7")
+    implementation("io.ksmt:ksmt-z3:0.6.7")
 }
 
 sourceSets {
@@ -13,6 +15,10 @@ sourceSets {
 }
 
 tasks {
+    application {
+        mainClass.set("Day07Kt")
+    }
+
     wrapper {
         gradleVersion = "9.9.3"
     }
